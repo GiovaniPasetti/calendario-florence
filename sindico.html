@@ -36,7 +36,7 @@
     .list-controls input { width:92px; min-height:38px; padding:6px 9px; }
     .status { font-size:.84rem; color:var(--muted); }
     .actions { display:flex; flex-direction:column; align-items:flex-end; gap:12px; margin-top:18px; }
-    .action-links { display:flex; align-items:center; justify-content:flex-end; gap:14px; flex-wrap:wrap; }
+    .action-links { display:flex; width:100%; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
     a { color:var(--dark); text-decoration:none; font-weight:650; font-size:.9rem; }
     a:hover { text-decoration:underline; }
     @media(max-width:650px) {
@@ -50,7 +50,7 @@
       .item { align-items:flex-start; }
       .item button { white-space:normal; }
       .actions { align-items:center; }
-      .action-links { justify-content:center; }
+      .action-links { justify-content:space-between; }
     }
   </style>
 </head>
@@ -142,6 +142,15 @@
       day: '2-digit', month: 'long', year: 'numeric'
     });
   }
+  function canAdminDelete(recordDate) {
+    if (recordDate >= localToday) return true;
+    const [year, month, day] = localToday.split('-').map(Number);
+    const cutoff = new Date(Date.UTC(year, month - 1, day - 30));
+    const cutoffKey = cutoff.getUTCFullYear() + '-' +
+      String(cutoff.getUTCMonth() + 1).padStart(2, '0') + '-' +
+      String(cutoff.getUTCDate()).padStart(2, '0');
+    return recordDate >= cutoffKey;
+  }
   async function request(url, options) {
     const response = await fetch(url, Object.assign({ cache: 'no-store' }, options || {}));
     const data = await response.json().catch(() => ({}));
@@ -197,27 +206,33 @@
         const detail = document.createElement('small');
         detail.textContent = apartmentName(record.apartment);
         info.append(title, detail);
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'danger';
-        button.textContent = 'Excluir reserva';
-        button.addEventListener('click', async () => {
-          if (!confirm('Excluir a reserva de ' + apartmentName(record.apartment) + ' em ' + formatDate(record.date) + '?')) return;
-          button.disabled = true;
-          try {
-            await request(endpoint, {
-              method: 'DELETE',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ recordId: record.id }),
-            });
-            setMessage(createMessage, 'Reserva excluída.', true);
-            await load();
-          } catch (error) {
-            setMessage(createMessage, error.message, false);
-            button.disabled = false;
-          }
-        });
-        li.append(info, button);
+        if (canAdminDelete(record.date)) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'danger';
+          button.textContent = 'Excluir reserva';
+          button.addEventListener('click', async () => {
+            if (!confirm('Excluir a reserva de ' + apartmentName(record.apartment) + ' em ' + formatDate(record.date) + '?')) return;
+            button.disabled = true;
+            try {
+              await request(endpoint, {
+                method: 'DELETE',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ recordId: record.id }),
+              });
+              setMessage(createMessage, 'Reserva excluída.', true);
+              await load();
+            } catch (error) {
+              setMessage(createMessage, error.message, false);
+              button.disabled = false;
+            }
+          });
+          li.append(info, button);
+        } else {
+          const note = document.createElement('small');
+          note.textContent = 'Prazo de 30 dias para exclusão encerrado';
+          li.append(info, note);
+        }
         ul.appendChild(li);
       });
       container.replaceChildren(ul);

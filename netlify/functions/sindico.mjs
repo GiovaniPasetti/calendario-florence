@@ -193,6 +193,24 @@ export default async request => {
       console.error('Airtable reservation lookup failed:', lookup.status, await lookup.text());
       return json({ error: 'Não foi possível verificar a reserva.' }, 502);
     }
+    const record = await lookup.json();
+    const storedDate = String(record.fields && record.fields.data || '').replaceAll('/', '-');
+    const reservationDate = validDate(storedDate);
+    if (!reservationDate) return json({ error: 'A data da reserva é inválida.' }, 400);
+
+    const today = todayKey().replaceAll('/', '-');
+    const reservationDateKey = reservationDate.replaceAll('/', '-');
+    if (reservationDateKey < today) {
+      const [year, month, day] = today.split('-').map(Number);
+      const cutoff = new Date(Date.UTC(year, month - 1, day - 30));
+      const cutoffKey = cutoff.getUTCFullYear() + '/' +
+        String(cutoff.getUTCMonth() + 1).padStart(2, '0') + '/' +
+        String(cutoff.getUTCDate()).padStart(2, '0');
+      if (reservationDate < cutoffKey) {
+        return json({ error: 'Não é possível excluir reservas realizadas há mais de 30 dias.' }, 403);
+      }
+    }
+
     const deletion = await fetch(recordUrl, { method: 'DELETE', headers: headers() });
     if (!deletion.ok) {
       console.error('Airtable reservation delete failed:', deletion.status, await deletion.text());
