@@ -30,6 +30,9 @@
     .booking strong { color:var(--dark); }
     .cancel { padding:8px 11px; background:#fff; border:1px solid #cbdde4; color:#8b3028; white-space:nowrap; }
     .empty { padding:16px; border-radius:10px; background:#f5fafc; color:var(--muted); text-align:center; }
+    .list-controls { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin:0 0 12px; }
+    .list-controls label { margin:0; }
+    .list-controls input { width:92px; min-height:38px; padding:6px 9px; }
     .actions { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; }
     .secondary { background:#fff; color:var(--dark); border:1px solid #b9dce8; }
     a { color:var(--dark); text-decoration:none; font-weight:650; font-size:.9rem; }
@@ -43,8 +46,9 @@
       .form-row { align-items:stretch; flex-direction:column; }
       .form-row button { width:100%; }
       .booking { align-items:flex-start; }
-      .actions { align-items:stretch; flex-direction:column; }
-      .actions button { width:100%; }
+      .actions { align-items:center; justify-content:center; flex-direction:row; flex-wrap:wrap; }
+      .actions > div { justify-content:center !important; }
+      .actions button { width:auto; }
     }
   </style>
 </head>
@@ -63,23 +67,27 @@
     <form id="reserveForm">
       <div class="form-row">
         <div>
-          <label for="date">Selecione uma data disponível</label>
+          <label for="date">Selecione uma data</label>
           <input id="date" name="date" type="date" required>
         </div>
-        <button id="reserveButton" type="submit">Reservar data</button>
+        <button id="reserveButton" type="submit">Reservar</button>
       </div>
     </form>
     <div class="message" id="reserveMessage" role="status" aria-live="polite"></div>
-    <p class="muted">A reserva será confirmada após o registro no sistema.</p>
   </section>
   <section class="card">
-    <h2>Reservas do meu apartamento</h2>
+    <h2>Reservas do apartamento</h2>
+    <div id="bookingCount" class="muted" aria-live="polite"></div>
+    <div class="list-controls">
+      <label for="reservationLimit">Quantidade exibida:</label>
+      <input id="reservationLimit" type="number" min="1" step="1" value="5" inputmode="numeric" aria-label="Quantidade de reservas apresentadas">
+    </div>
     <div id="bookingContainer" class="empty">Carregando reservas…</div>
   </section>
   <div class="actions">
-    <a href="/">← Voltar ao calendário público</a>
+    <a href="/">← Voltar ao calendário</a>
     <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:flex-end">
-      <a href="/cadastro.html">Alterar minha senha</a>
+      <a href="/cadastro.html">Alterar senha</a>
       <button class="secondary" id="logoutButton" type="button">Sair</button>
     </div>
   </div>
@@ -93,6 +101,8 @@
   const reserveButton = document.getElementById('reserveButton');
   const reserveMessage = document.getElementById('reserveMessage');
   const dateInput = document.getElementById('date');
+  const reservationLimit = document.getElementById('reservationLimit');
+  let currentRecords = [];
   const today = new Date();
   const localToday = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0,10);
   dateInput.min = localToday;
@@ -105,6 +115,12 @@
     const [year, month, day] = value.split('-').map(Number);
     return new Date(year, month - 1, day).toLocaleDateString('pt-BR', {day:'2-digit', month:'long', year:'numeric'});
   }
+  function canCancel(recordDate) {
+    const [year, month, day] = recordDate.split('-').map(Number);
+    const deadline = new Date(Date.UTC(year, month - 1, day - 1));
+    const deadlineKey = `${deadline.getUTCFullYear()}-${String(deadline.getUTCMonth() + 1).padStart(2, '0')}-${String(deadline.getUTCDate()).padStart(2, '0')}`;
+    return recordDate >= localToday && localToday < deadlineKey;
+  }
   async function request(url, options = {}) {
     const response = await fetch(url, { cache:'no-store', ...options });
     const data = await response.json().catch(() => ({}));
@@ -112,22 +128,37 @@
       location.href = '/login.html';
       throw new Error('Sua sessão expirou. Entre novamente.');
     }
+    if (response.status === 403 && data.admin) {
+      location.replace('/sindico.html');
+      throw new Error('Acesso administrativo.');
+    }
     if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a operação.');
     return data;
   }
   async function load() {
     try {
       const data = await request(endpoint);
-      document.getElementById('apartmentLabel').textContent = `Conectado como AP ${data.apartment} — Bloco 1.`;
-      if (!data.records.length) {
+      document.getElementById('apartmentLabel').textContent = `Apartamento ${data.apartment}`;
+      currentRecords = [...(data.records || [])].sort((a, b) => b.date.localeCompare(a.date));
+      renderBookings();
+    } catch (error) {
+      list.className = 'empty';
+      list.textContent = error.message;
+    }
+  }
+  function renderBookings() {
+      const count = currentRecords.length;
+      document.getElementById('bookingCount').textContent = `${count} reserva${count === 1 ? '' : 's'} cadastrada${count === 1 ? '' : 's'}`;
+      if (!currentRecords.length) {
         list.className = 'empty';
         list.textContent = 'Você ainda não possui reservas cadastradas.';
         return;
       }
+      const limit = Math.max(1, Number.parseInt(reservationLimit.value, 10) || 5);
       list.className = '';
       const ul = document.createElement('ul');
       ul.className = 'booking-list';
-      data.records.forEach(record => {
+      currentRecords.slice(0, limit).forEach(record => {
         const li = document.createElement('li');
         li.className = 'booking';
         const info = document.createElement('div');
@@ -135,10 +166,16 @@
         strong.textContent = formatDate(record.date);
         const note = document.createElement('div');
         note.className = 'muted';
-        note.textContent = record.date < localToday ? 'Reserva realizada' : 'Reserva futura';
+        note.textContent = record.date < localToday ? 'Reserva realizada' : 'Reserva ativa';
         info.append(strong, note);
+        if (record.date >= localToday && !canCancel(record.date)) {
+          const deadlineNote = document.createElement('div');
+          deadlineNote.className = 'muted';
+          deadlineNote.textContent = 'Prazo para cancelamento encerrado';
+          info.appendChild(deadlineNote);
+        }
         li.appendChild(info);
-        if (record.date >= localToday) {
+        if (canCancel(record.date)) {
           const cancel = document.createElement('button');
           cancel.type = 'button';
           cancel.className = 'cancel';
@@ -164,11 +201,9 @@
         ul.appendChild(li);
       });
       list.replaceChildren(ul);
-    } catch (error) {
-      list.className = 'empty';
-      list.textContent = error.message;
-    }
   }
+  reservationLimit.addEventListener('change', renderBookings);
+  reservationLimit.addEventListener('input', renderBookings);
   reserveForm.addEventListener('submit', async event => {
     event.preventDefault();
     showMessage('');
@@ -187,7 +222,7 @@
       showMessage(error.message);
     } finally {
       reserveButton.disabled = false;
-      reserveButton.textContent = 'Reservar data';
+      reserveButton.textContent = 'Reservar';
     }
   });
   document.getElementById('logoutButton').addEventListener('click', async () => {

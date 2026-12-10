@@ -35,7 +35,6 @@ function makeSession(apartment, password) {
   const now = Math.floor(Date.now() / 1000);
   const payload = Buffer.from(JSON.stringify({
     apartment,
-    block: '1',
     credentialTag: credentialTag(apartment, password),
     iat: now,
     exp: now + SESSION_SECONDS,
@@ -56,7 +55,7 @@ function sessionFrom(request) {
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!data.apartment || data.block !== '1' || !data.credentialTag ||
+    if (!data.apartment || !data.credentialTag ||
         data.exp < Math.floor(Date.now() / 1000)) return null;
     return data;
   } catch { return null; }
@@ -81,6 +80,15 @@ function validDate(value) {
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
   return `${year}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+}
+
+function cancellationDeadlineKey(value) {
+  const [year, month, day] = value.split('/').map(Number);
+  const deadline = new Date(Date.UTC(year, month - 1, day - 1));
+  const y = deadline.getUTCFullYear();
+  const m = String(deadline.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(deadline.getUTCDate()).padStart(2, '0');
+  return `${y}/${m}/${d}`;
 }
 
 function airtableUrl(tableName = TABLE_NAME, path = '') {
@@ -108,10 +116,10 @@ async function airtableFind(formula) {
 }
 
 async function findResident(apartment) {
-  const formula = `AND(OR({apartamento}='${apartment}',{apartamento}=${apartment}),OR({bloco}='1',{bloco}=1))`;
+  const formula = `OR({apartamento}='${apartment}',{apartamento}=${apartment})`;
   const params = new URLSearchParams();
   params.set('filterByFormula', formula);
-  for (const field of ['apartamento', 'bloco', 'senha']) params.append('fields[]', field);
+  for (const field of ['apartamento', 'senha']) params.append('fields[]', field);
   params.set('maxRecords', '2');
   const response = await fetch(`${airtableUrl(RESIDENT_TABLE)}?${params}`, { headers: airtableHeaders() });
   if (!response.ok) {
@@ -141,6 +149,9 @@ export default async (request) => {
     if (!session) return json({ error: 'Faça login para continuar.' }, 401, { 'set-cookie': sessionCookie('', 0) });
 
     const apartment = String(session.apartment);
+    if (apartment === '1000') {
+      return json({ error: 'Acesso administrativo. Redirecionando para a área do síndico.', admin: true }, 403);
+    }
     const resident = await findResident(apartment);
     const savedPassword = String(resident?.fields?.senha ?? '');
     if (!resident || !savedPassword ||
@@ -180,7 +191,7 @@ export default async (request) => {
       );
       if (apartmentReservations.length) {
         return json({
-          error: 'Seu apartamento já possui uma reserva futura. Cancele essa reserva antes de fazer outra.'
+          error: 'Seu apartamento já possui uma reserva ativa. Cancele essa reserva antes de fazer outra.'
         }, 409, keepAlive);
       }
 
@@ -218,8 +229,17 @@ export default async (request) => {
       return json({ error: 'Você só pode cancelar reservas do seu apartamento.' }, 403, keepAlive);
     }
     const recordDate = String(record.fields?.data || '').replaceAll('-', '/');
-    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(recordDate) || recordDate < todayKey()) {
+    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(recordDate)) {
+      return json({ error: 'Data da reserva inválida.' }, 400, keepAlive);
+    }
+    const today = todayKey();
+    if (recordDate < today) {
       return json({ error: 'Não é possível cancelar uma reserva passada.' }, 400, keepAlive);
+    }
+    if (today >= cancellationDeadlineKey(recordDate)) {
+      return json({
+        error: 'O prazo para cancelar esta reserva terminou. O cancelamento deve ser feito até 23h59 de dois dias antes da reserva.'
+      }, 400, keepAlive);
     }
 
     const deleteResponse = await fetch(airtableUrl(TABLE_NAME, `/${encodeURIComponent(recordId)}`), {

@@ -43,9 +43,9 @@
         <input id="currentPassword" type="password" autocomplete="current-password">
       </div>
       <label for="newPassword">Nova senha</label>
-      <input id="newPassword" type="password" minlength="8" maxlength="200" autocomplete="new-password" required>
+      <input id="newPassword" type="password" minlength="1" maxlength="200" autocomplete="new-password" required>
       <label for="confirmPassword">Confirme a nova senha</label>
-      <input id="confirmPassword" type="password" minlength="8" maxlength="200" autocomplete="new-password" required>
+      <input id="confirmPassword" type="password" minlength="1" maxlength="200" autocomplete="new-password" required>
       <button id="saveButton" type="submit">Salvar senha</button>
     </form>
     <div id="message" class="message" role="status" aria-live="polite"></div>
@@ -101,8 +101,8 @@
       message.textContent = 'As senhas não coincidem.';
       return;
     }
-    if (newInput.value.length < 8) {
-      message.textContent = 'A senha deve ter pelo menos 8 caracteres.';
+    if (newInput.value.length < 1) {
+      message.textContent = 'A senha deve ter pelo menos 1 caractere.';
       return;
     }
 
@@ -122,7 +122,7 @@
       if (!response.ok) throw new Error(data.error || 'Não foi possível salvar a senha.');
       message.textContent = 'Senha salva com sucesso. Acessando suas reservas…';
       message.className = 'message success';
-      setTimeout(() => location.replace('/morador.html'), 700);
+      setTimeout(() => location.replace(String(data.apartment) === '1000' ? '/sindico.html' : '/morador.html'), 700);
     } catch (error) {
       message.textContent = error.message || 'Falha de comunicação. Tente novamente.';
     } finally {
