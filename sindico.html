@@ -50,6 +50,7 @@
       .item { align-items:flex-start; }
       .item button { white-space:normal; }
       .actions { align-items:center; }
+      #logoutButton { width:100%; }
       .action-links { justify-content:space-between; }
     }
   </style>
@@ -229,9 +230,7 @@
           });
           li.append(info, button);
         } else {
-          const note = document.createElement('small');
-          note.textContent = 'Prazo de 30 dias para exclusão encerrado';
-          li.append(info, note);
+          li.appendChild(info);
         }
         ul.appendChild(li);
       });
