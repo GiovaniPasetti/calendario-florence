@@ -35,7 +35,8 @@
     .list-controls label { margin:0; }
     .list-controls input { width:92px; min-height:38px; padding:6px 9px; }
     .status { font-size:.84rem; color:var(--muted); }
-    .actions { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; }
+    .actions { display:flex; flex-direction:column; align-items:flex-end; gap:12px; margin-top:18px; }
+    .action-links { display:flex; align-items:center; justify-content:flex-end; gap:14px; flex-wrap:wrap; }
     a { color:var(--dark); text-decoration:none; font-weight:650; font-size:.9rem; }
     a:hover { text-decoration:underline; }
     @media(max-width:650px) {
@@ -48,9 +49,8 @@
       .form-row button { width:100%; }
       .item { align-items:flex-start; }
       .item button { white-space:normal; }
-      .actions { align-items:center; justify-content:center; flex-direction:row; flex-wrap:wrap; }
-      .actions > div { justify-content:center !important; }
-      .actions button { width:auto; }
+      .actions { align-items:center; }
+      .action-links { justify-content:center; }
     }
   </style>
 </head>
@@ -82,12 +82,18 @@
   </section>
 
   <section class="card">
+    <h2>Reservas ativas</h2>
+    <div id="activeReservationCount" class="status"></div>
+    <div id="activeReservationList" class="empty">Carregando reservas…</div>
+  </section>
+
+  <section class="card">
     <h2>Histórico de reservas</h2>
+    <div id="reservationCount" class="status"></div>
     <div class="list-controls">
       <label for="reservationLimit">Quantidade exibida:</label>
-      <input id="reservationLimit" type="number" min="1" step="1" value="10" inputmode="numeric" aria-label="Quantidade de reservas apresentadas">
+      <input id="reservationLimit" type="number" min="1" step="1" value="5" inputmode="numeric" aria-label="Quantidade de reservas realizadas apresentadas">
     </div>
-    <div id="reservationCount" class="status"></div>
     <div id="reservationList" class="empty">Carregando reservas…</div>
   </section>
 
@@ -98,10 +104,10 @@
   </section>
 
   <div class="actions">
-    <a href="/">← Voltar ao calendário</a>
-    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+    <button id="logoutButton" type="button">Sair</button>
+    <div class="action-links">
+      <a href="/">← Voltar ao calendário</a>
       <a href="/cadastro.html">Alterar senha</a>
-      <button class="secondary" id="logoutButton" type="button">Sair</button>
     </div>
   </div>
 </main>
@@ -163,54 +169,63 @@
     apartmentSelect.value = '1000';
   }
   function renderReservations(records) {
-    const sortedRecords = [...records].sort((a, b) => b.date.localeCompare(a.date));
-    const activeCount = records.filter(record => record.date >= localToday).length;
-    const completedCount = records.length - activeCount;
-    const activeLabel = `${activeCount} reserva${activeCount === 1 ? '' : 's'} ativa${activeCount === 1 ? '' : 's'}`;
-    const completedLabel = `${completedCount} reserva${completedCount === 1 ? '' : 's'} realizada${completedCount === 1 ? '' : 's'}`;
-    document.getElementById('reservationCount').textContent = `${activeLabel}. ${completedLabel}.`;
-    if (!records.length) {
-      reservationList.className = 'empty';
-      reservationList.textContent = 'Não há reservas cadastradas.';
-      return;
-    }
-    reservationList.className = '';
-    const ul = document.createElement('ul');
-    ul.className = 'items';
-    const limit = Math.max(1, Number.parseInt(reservationLimit.value, 10) || 10);
-    sortedRecords.slice(0, limit).forEach(record => {
-      const li = document.createElement('li');
-      li.className = 'item';
-      const info = document.createElement('div');
-      const title = document.createElement('strong');
-      title.textContent = formatDate(record.date);
-      const detail = document.createElement('small');
-      detail.textContent = apartmentName(record.apartment);
-      info.append(title, detail);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'danger';
-      button.textContent = 'Excluir reserva';
-      button.addEventListener('click', async () => {
-        if (!confirm('Excluir a reserva de ' + apartmentName(record.apartment) + ' em ' + formatDate(record.date) + '?')) return;
-        button.disabled = true;
-        try {
-          await request(endpoint, {
-            method: 'DELETE',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ recordId: record.id }),
-          });
-          setMessage(createMessage, 'Reserva excluída.', true);
-          await load();
-        } catch (error) {
-          setMessage(createMessage, error.message, false);
-          button.disabled = false;
-        }
+    const activeRecords = records.filter(record => record.date >= localToday)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const completedRecords = records.filter(record => record.date < localToday)
+      .sort((a, b) => b.date.localeCompare(a.date));
+
+    document.getElementById('activeReservationCount').textContent =
+      `${activeRecords.length} reserva${activeRecords.length === 1 ? '' : 's'} ativa${activeRecords.length === 1 ? '' : 's'}`;
+    document.getElementById('reservationCount').textContent =
+      `${completedRecords.length} reserva${completedRecords.length === 1 ? '' : 's'} realizada${completedRecords.length === 1 ? '' : 's'}`;
+
+    function renderList(container, listRecords, limit, isActive) {
+      if (!listRecords.length) {
+        container.className = 'empty';
+        container.textContent = isActive ? 'Não há reservas ativas.' : 'Não há reservas realizadas.';
+        return;
+      }
+      container.className = '';
+      const ul = document.createElement('ul');
+      ul.className = 'items';
+      listRecords.slice(0, limit).forEach(record => {
+        const li = document.createElement('li');
+        li.className = 'item';
+        const info = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = formatDate(record.date);
+        const detail = document.createElement('small');
+        detail.textContent = apartmentName(record.apartment);
+        info.append(title, detail);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'danger';
+        button.textContent = 'Excluir reserva';
+        button.addEventListener('click', async () => {
+          if (!confirm('Excluir a reserva de ' + apartmentName(record.apartment) + ' em ' + formatDate(record.date) + '?')) return;
+          button.disabled = true;
+          try {
+            await request(endpoint, {
+              method: 'DELETE',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ recordId: record.id }),
+            });
+            setMessage(createMessage, 'Reserva excluída.', true);
+            await load();
+          } catch (error) {
+            setMessage(createMessage, error.message, false);
+            button.disabled = false;
+          }
+        });
+        li.append(info, button);
+        ul.appendChild(li);
       });
-      li.append(info, button);
-      ul.appendChild(li);
-    });
-    reservationList.replaceChildren(ul);
+      container.replaceChildren(ul);
+    }
+
+    renderList(document.getElementById('activeReservationList'), activeRecords, activeRecords.length, true);
+    const historyLimit = Math.max(1, Number.parseInt(reservationLimit.value, 10) || 5);
+    renderList(reservationList, completedRecords, historyLimit, false);
   }
   function renderResidents(residents) {
     if (!residents.length) {
