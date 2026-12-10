@@ -199,13 +199,14 @@ export default async request => {
     if (!reservationDate) return json({ error: 'A data da reserva é inválida.' }, 400);
 
     const today = todayKey().replaceAll('/', '-');
-    if (reservationDate < today) {
+    const reservationDateKey = reservationDate.replaceAll('/', '-');
+    if (reservationDateKey < today) {
       const [year, month, day] = today.split('-').map(Number);
       const cutoff = new Date(Date.UTC(year, month - 1, day - 30));
       const cutoffKey = cutoff.getUTCFullYear() + '/' +
         String(cutoff.getUTCMonth() + 1).padStart(2, '0') + '/' +
         String(cutoff.getUTCDate()).padStart(2, '0');
-      if (reservationDate.replaceAll('-', '/') < cutoffKey) {
+      if (reservationDate < cutoffKey) {
         return json({ error: 'Não é possível excluir reservas realizadas há mais de 30 dias.' }, 403);
       }
     }
