@@ -33,7 +33,8 @@
     .list-controls { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin:0 0 12px; }
     .list-controls label { margin:0; }
     .list-controls input { width:92px; min-height:38px; padding:6px 9px; }
-    .actions { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; }
+    .actions { display:flex; flex-direction:column; align-items:flex-end; gap:12px; margin-top:18px; }
+    .action-links { display:flex; align-items:center; justify-content:flex-end; gap:16px; flex-wrap:wrap; }
     .secondary { background:#fff; color:var(--dark); border:1px solid #b9dce8; }
     a { color:var(--dark); text-decoration:none; font-weight:650; font-size:.9rem; }
     a:hover { text-decoration:underline; }
@@ -46,9 +47,8 @@
       .form-row { align-items:stretch; flex-direction:column; }
       .form-row button { width:100%; }
       .booking { align-items:flex-start; }
-      .actions { align-items:center; justify-content:center; flex-direction:row; flex-wrap:wrap; }
-      .actions > div { justify-content:center !important; }
-      .actions button { width:auto; }
+      .actions { align-items:center; }
+      .action-links { justify-content:center; }
     }
   </style>
 </head>
@@ -76,19 +76,24 @@
     <div class="message" id="reserveMessage" role="status" aria-live="polite"></div>
   </section>
   <section class="card">
-    <h2>Reservas do apartamento</h2>
+    <h2>Reservas ativas</h2>
+    <div id="activeBookingCount" class="muted" aria-live="polite"></div>
+    <div id="activeBookingContainer" class="empty">Carregando reservas…</div>
+  </section>
+  <section class="card">
+    <h2>Histórico de reservas</h2>
     <div id="bookingCount" class="muted" aria-live="polite"></div>
     <div class="list-controls">
       <label for="reservationLimit">Quantidade exibida:</label>
-      <input id="reservationLimit" type="number" min="1" step="1" value="5" inputmode="numeric" aria-label="Quantidade de reservas apresentadas">
+      <input id="reservationLimit" type="number" min="1" step="1" value="5" inputmode="numeric" aria-label="Quantidade de reservas realizadas apresentadas">
     </div>
     <div id="bookingContainer" class="empty">Carregando reservas…</div>
   </section>
   <div class="actions">
-    <a href="/">← Voltar ao calendário</a>
-    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:flex-end">
+    <button id="logoutButton" type="button">Sair</button>
+    <div class="action-links">
+      <a href="/">← Voltar ao calendário</a>
       <a href="/cadastro.html">Alterar senha</a>
-      <button class="secondary" id="logoutButton" type="button">Sair</button>
     </div>
   </div>
 </main>
@@ -147,60 +152,70 @@
     }
   }
   function renderBookings() {
-      const count = currentRecords.length;
-      document.getElementById('bookingCount').textContent = `${count} reserva${count === 1 ? '' : 's'} cadastrada${count === 1 ? '' : 's'}`;
-      if (!currentRecords.length) {
-        list.className = 'empty';
-        list.textContent = 'Você ainda não possui reservas cadastradas.';
-        return;
+      const activeRecords = currentRecords.filter(record => record.date >= localToday);
+      const completedRecords = currentRecords.filter(record => record.date < localToday);
+      const activeList = document.getElementById('activeBookingContainer');
+      document.getElementById('activeBookingCount').textContent =
+        `${activeRecords.length} reserva${activeRecords.length === 1 ? '' : 's'} ativa${activeRecords.length === 1 ? '' : 's'}`;
+      document.getElementById('bookingCount').textContent =
+        `${completedRecords.length} reserva${completedRecords.length === 1 ? '' : 's'} realizada${completedRecords.length === 1 ? '' : 's'}`;
+
+      function renderList(container, records, limit, isActive) {
+        if (!records.length) {
+          container.className = 'empty';
+          container.textContent = isActive
+            ? 'Você não possui reservas ativas.'
+            : 'Você ainda não possui reservas realizadas.';
+          return;
+        }
+        container.className = '';
+        const ul = document.createElement('ul');
+        ul.className = 'booking-list';
+        records.slice(0, limit).forEach(record => {
+          const li = document.createElement('li');
+          li.className = 'booking';
+          const info = document.createElement('div');
+          const strong = document.createElement('strong');
+          strong.textContent = formatDate(record.date);
+          info.appendChild(strong);
+          if (isActive && !canCancel(record.date)) {
+            const deadlineNote = document.createElement('div');
+            deadlineNote.className = 'muted';
+            deadlineNote.textContent = 'Prazo para cancelamento encerrado';
+            info.appendChild(deadlineNote);
+          }
+          li.appendChild(info);
+          if (isActive && canCancel(record.date)) {
+            const cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.className = 'cancel';
+            cancel.textContent = 'Cancelar';
+            cancel.addEventListener('click', async () => {
+              if (!confirm(`Deseja cancelar a reserva de ${formatDate(record.date)}?`)) return;
+              cancel.disabled = true;
+              try {
+                await request(endpoint, {
+                  method:'DELETE',
+                  headers:{'content-type':'application/json'},
+                  body:JSON.stringify({recordId:record.id}),
+                });
+                showMessage('Reserva cancelada.', true);
+                await load();
+              } catch (error) {
+                showMessage(error.message);
+                cancel.disabled = false;
+              }
+            });
+            li.appendChild(cancel);
+          }
+          ul.appendChild(li);
+        });
+        container.replaceChildren(ul);
       }
-      const limit = Math.max(1, Number.parseInt(reservationLimit.value, 10) || 5);
-      list.className = '';
-      const ul = document.createElement('ul');
-      ul.className = 'booking-list';
-      currentRecords.slice(0, limit).forEach(record => {
-        const li = document.createElement('li');
-        li.className = 'booking';
-        const info = document.createElement('div');
-        const strong = document.createElement('strong');
-        strong.textContent = formatDate(record.date);
-        const note = document.createElement('div');
-        note.className = 'muted';
-        note.textContent = record.date < localToday ? 'Reserva realizada' : 'Reserva ativa';
-        info.append(strong, note);
-        if (record.date >= localToday && !canCancel(record.date)) {
-          const deadlineNote = document.createElement('div');
-          deadlineNote.className = 'muted';
-          deadlineNote.textContent = 'Prazo para cancelamento encerrado';
-          info.appendChild(deadlineNote);
-        }
-        li.appendChild(info);
-        if (canCancel(record.date)) {
-          const cancel = document.createElement('button');
-          cancel.type = 'button';
-          cancel.className = 'cancel';
-          cancel.textContent = 'Cancelar';
-          cancel.addEventListener('click', async () => {
-            if (!confirm(`Deseja cancelar a reserva de ${formatDate(record.date)}?`)) return;
-            cancel.disabled = true;
-            try {
-              await request(endpoint, {
-                method:'DELETE',
-                headers:{'content-type':'application/json'},
-                body:JSON.stringify({recordId:record.id}),
-              });
-              showMessage('Reserva cancelada.', true);
-              await load();
-            } catch (error) {
-              showMessage(error.message);
-              cancel.disabled = false;
-            }
-          });
-          li.appendChild(cancel);
-        }
-        ul.appendChild(li);
-      });
-      list.replaceChildren(ul);
+
+      renderList(activeList, activeRecords, activeRecords.length, true);
+      const historyLimit = Math.max(1, Number.parseInt(reservationLimit.value, 10) || 5);
+      renderList(list, completedRecords, historyLimit, false);
   }
   reservationLimit.addEventListener('change', renderBookings);
   reservationLimit.addEventListener('input', renderBookings);
